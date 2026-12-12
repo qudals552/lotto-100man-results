@@ -1,0 +1,20 @@
+{
+  "draw_no": 1254,
+  "date": "2026-12-12",
+  "numbers": [
+    24,
+    33,
+    36,
+    39,
+    41,
+    43
+  ],
+  "bonus": 23,
+  "source": "smok95/lotto",
+  "fetched_at": "2026-12-12T11:46:06.516Z",
+  "combo": {
+    "auto": 0,
+    "semi_auto": 0,
+    "manual": 0
+  }
+}
