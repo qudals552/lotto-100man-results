@@ -1,8 +1,9 @@
 // 로또 6/45 최신 당첨번호를 공개 JSON(smok95/lotto)에서 받아 검증한 뒤 results/ 에 저장한다.
 // GitHub Actions 에서 토요일 밤~일요일 오전에 여러 번 돈다. 이미 받은 회차면 요청 없이 끝낸다.
+// smok95/lotto 가 아직 새 회차를 올리지 않았으면 동행복권 공식 회차 조회(JSON)로 대신 받는다.
 //
 // 사용법
-//   node scripts/fetch-results.mjs                 # 자동 (smok95 에서 받기)
+//   node scripts/fetch-results.mjs                 # 자동 (smok95 → 없으면 동행복권 공식 조회)
 //   node scripts/fetch-results.mjs --manual 1252 "1 2 3 4 5 6" 7   # 수동 입력 (출처가 멈췄을 때)
 // 환경변수
 //   RESULTS_DIR  저장 폴더 (기본: results)
@@ -18,6 +19,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DIR = process.env.RESULTS_DIR ? join(ROOT, process.env.RESULTS_DIR) : join(ROOT, 'results');
 const SOURCE = 'https://smok95.github.io/lotto/results/';
+// 보조 출처: 동행복권 공식 회차 조회 JSON (smok95/lotto 가 늦을 때만 쓴다)
+const OFFICIAL = 'https://www.dhlottery.co.kr/lt645/selectPstLt645InfoNew.do?srchDir=center&srchLtEpsd=';
 const WEEK = 7 * 864e5;
 const FIRST_DRAW = Date.UTC(2002, 11, 7, 11, 35); // 1회 2002-12-07 20:35 KST (추첨 시각)
 
@@ -66,6 +69,34 @@ async function fetchJson(url) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } finally { clearTimeout(t); }
+}
+
+// 동행복권 공식 응답(ltEpsd, tm1~6WnNo, bnsWnNo, rnk*WnAmt/Nope ...)을 smok95/lotto 형식으로 맞춘다.
+// 1등 번호선택유형: winType1=자동, winType2=수동, winType3=반자동 (공식 사이트 표기 기준)
+function officialToRaw(o) {
+  if (!o || !Number.isInteger(o.ltEpsd)) return null;
+  const ymd = String(o.ltRflYmd || '');
+  const date = /^\d{8}$/.test(ymd) ? `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}T00:00:00Z` : '';
+  return {
+    draw_no: o.ltEpsd,
+    numbers: [o.tm1WnNo, o.tm2WnNo, o.tm3WnNo, o.tm4WnNo, o.tm5WnNo, o.tm6WnNo].sort((a, b) => a - b),
+    bonus_no: o.bnsWnNo,
+    date,
+    divisions: [1, 2, 3, 4, 5].map((k) => ({ prize: o[`rnk${k}WnAmt`], winners: o[`rnk${k}WnNope`] })),
+    total_sales_amount: o.wholEpsdSumNtslAmt,
+    winners_combination: { auto: o.winType1 | 0, semi_auto: o.winType3 | 0, manual: o.winType2 | 0 },
+  };
+}
+
+async function fetchOfficial(round) {
+  try {
+    const data = await fetchJson(`${OFFICIAL}${round}`);
+    const list = data && data.data && Array.isArray(data.data.list) ? data.data.list : [];
+    return officialToRaw(list.find((x) => x && x.ltEpsd === round));
+  } catch (e) {
+    console.error(`동행복권 공식 조회 오류: ${e.message}`);
+    return null;
+  }
 }
 
 // all.json: 역대 회차 전부를 [회차, 번호6개, 보너스] 배열로 (앱의 "2002년부터 매주 샀다면"용)
@@ -135,7 +166,8 @@ async function main() {
     let changed = await ensureAll(have.draw_no);
     // 당첨자 수가 아직 없으면 (출처가 번호보다 늦게 채우는 경우 포함) 한 번 더 받아서 채운다
     if (!have.winners && have.source !== 'manual') {
-      const raw = await fetchJson(`${SOURCE}${have.draw_no}.json`);
+      let raw = await fetchJson(`${SOURCE}${have.draw_no}.json`);
+      if (!raw || raw.draw_no !== have.draw_no) raw = await fetchOfficial(have.draw_no);
       const ex = raw && raw.draw_no === have.draw_no ? extras(raw) : {};
       if (ex.winners) { const rec = { ...have, ...ex }; await save(rec); changed = true; console.log(`${have.draw_no}회 당첨자 수 추가: 1등 ${ex.winners[0]}명`); }
     }
@@ -151,6 +183,17 @@ async function main() {
     const latest = await fetchJson(`${SOURCE}latest.json`);
     if (latest && latest.draw_no === round) raw = latest;
   }
+  let source = 'smok95/lotto';
+  if (!raw || raw.draw_no !== round) {
+    // 공개 JSON 이 아직 새 회차를 안 올렸거나(또는 다른 회차면) 동행복권 공식 조회로 받아온다
+    const off = await fetchOfficial(round);
+    if (off) {
+      if (raw) console.error(`smok95/lotto 의 ${round}회 파일이 ${raw.draw_no}회라 동행복권 공식 조회로 대신해요.`);
+      else console.log(`${round}회: smok95/lotto 에 아직 없어 동행복권 공식 조회로 받아요.`);
+      raw = off;
+      source = 'dhlottery';
+    }
+  }
   if (!raw) {
     console.log(`${round}회가 아직 올라오지 않았어요.`);
     await output('not_yet');
@@ -162,7 +205,7 @@ async function main() {
     date: String(raw.date || '').slice(0, 10),
     numbers: [...(raw.numbers || [])].sort((a, b) => a - b),
     bonus: raw.bonus_no,
-    source: 'smok95/lotto',
+    source,
     fetched_at: new Date(now()).toISOString(),
     ...extras(raw),
   };
