@@ -1,27 +1,27 @@
 {
-  "draw_no": 1255,
-  "date": "2026-12-19",
+  "draw_no": 1256,
+  "date": "2026-12-26",
   "numbers": [
-    4,
-    14,
-    16,
+    9,
+    10,
+    15,
+    21,
     23,
-    31,
-    45
+    40
   ],
-  "bonus": 27,
-  "source": "smok95/lotto",
-  "fetched_at": "2026-12-19T11:46:22.536Z",
-  "combo": {
-    "auto": 10,
-    "semi_auto": 0,
-    "manual": 4
-  },
+  "bonus": 28,
+  "source": "dhlottery",
+  "fetched_at": "2026-12-27T01:46:44.363Z",
   "winners": [
-    14,
-    73,
-    3266,
-    165982,
-    2604574
-  ]
+    15,
+    76,
+    2980,
+    160184,
+    2729927
+  ],
+  "combo": {
+    "auto": 12,
+    "semi_auto": 1,
+    "manual": 2
+  }
 }
